@@ -1,6 +1,9 @@
 # gateway
 
-**Current direction (2026-10-19):** Ship is the product. The anywaye stack is internal infrastructure; we are not selling or supporting it as a standalone product as of this date. We continue to develop and improve it, treating the founder as the primary customer and keeping "build once, run everywhere" true, with the expectation that it may be offered again later.
+Anywaye is a paid cloud coding harness built on an OpenCode-derived runtime. It owns durable session state and account boundaries in its control plane; sandboxes are compute only. This repository is one service in that product.
+
+`gateway` is the public request boundary for Anywaye deployments. It authenticates callers, enforces scoped access and rate limits, and forwards requests to the service that owns the work.
+
 
 The anywaye public gateway. It is the only door into a anywaye deployment:
 `gateway` authenticates callers, limits what they can ask for, and forwards
