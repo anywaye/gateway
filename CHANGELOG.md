@@ -10,6 +10,31 @@ dependency versions follow npm's own rules.
 
 ### Added
 
+- **The chart serves many public hostnames without naming any of them.**
+  `ingress.hosts` is a list whose entries are either host strings or maps with
+  `host` and an optional `tlsSecretName`; a non-empty list renders one
+  `networking.k8s.io/v1` Ingress per host, each with its own name, one `/`
+  `Prefix` rule to this chart's Service on `service.port`, the configured
+  `ingressClassName`, the cert-manager issuer annotation, and a single-host
+  `spec.tls` block. `ingress.host`/`hostname` and `ingress.tls.secretName` are
+  unchanged and still render the old single Ingress when `hosts` is empty, so
+  an existing deployment is byte-identical apart from a comment. When a host
+  entry omits `tlsSecretName`, it is derived as the lowercased host with every
+  non-alphanumeric run folded to a dash plus `-tls` (`api.example.com` →
+  `api-example-com-tls`), keeping the `-tls` shape of the legacy `gateway-tls`;
+  one secret per host avoids cert-manager rewriting a shared secret's SANs.
+  An enabled legacy ingress with no host, or a `hosts` entry with an empty
+  host, is refused at render time rather than emit a catch-all rule; a valid
+  `hosts` list needs no `host` at all. `chart/README.md`
+  (new) documents the values and naming; the root README points to it.
+  `bin/chart-test` gains cases for the map and string forms, derived and
+  explicit secret names, distinct Ingress names, annotation and class on every
+  Ingress, precedence over the legacy settings, `tls.enabled: false`, and both
+  empty-host refusals. Its chart-path lookup now accepts this tree's `chart/`
+  as well as the published `charts/gateway/`, and its two doc-extraction awk
+  programs were truncated (`/^`) and could not run, so they were repaired —
+  the gate was green only because this script was never wired into it.
+
 - **Identity's public operations cross gateway with no credential and no
   table entry.** Measured on the live box: `POST /v1/signup-timestamp` was
   `200` direct to identity and `401` through gateway, and `POST /v1/users`

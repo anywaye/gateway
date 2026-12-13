@@ -980,6 +980,14 @@ The readiness probe is `/readyz` — the real, dependency-aware probe — and
 no secret, no pod. The full argument, and the table of manifest fields the
 generator must read, is in [CHANGELOG.md](CHANGELOG.md).
 
+The chart serves one or many public hostnames without naming any of them:
+`ingress.host`/`hostname` stay as the single-host setting, and a non-empty
+`ingress.hosts` list renders one Ingress per host — each with its own
+cert-manager TLS secret. Which hostnames gateway owns is an operator's values
+decision, not a chart edit; see [chart/README.md](chart/README.md) for the
+values shapes and the secret-naming rule. `./bin/chart-test` renders both the
+legacy and the multi-host forms and runs `helm lint`.
+
 ## CI
 
 `.github/workflows/ci.yml` calls kit's reusable workflow and adds four jobs of

@@ -1,43 +1,73 @@
 {{- if .Values.ingress.enabled }}
+{{- $fromList := gt (len (.Values.ingress.hosts | default list)) 0 -}}
+{{- $legacyHost := .Values.ingress.hostname | default .Values.ingress.host -}}
+{{- if not $fromList -}}
+{{-   if not $legacyHost -}}
+{{-     fail "ingress.enabled with no host: set ingress.host or ingress.hosts" -}}
+{{-   end -}}
+{{- end -}}
+{{- $legacy := dict "host" $legacyHost "secretName" .Values.ingress.tls.secretName -}}
+{{- $hosts := .Values.ingress.hosts | default (list $legacy) -}}
+{{- range $index, $raw := $hosts }}
+{{- $entry := include "gateway.ingressHostEntry" (dict "entry" $raw) | fromJson }}
+{{- $host := get $entry "host" -}}
+{{- $label := include "gateway.ingressHostLabel" $host -}}
+{{- $secret := get $entry "secretName" -}}
+{{- $name := include "gateway.fullname" $ -}}
+{{- if $fromList -}}
+{{-   $name = printf "%s-%s" (include "gateway.fullname" $) $label -}}
+{{- else -}}
+{{-   $secret = get $legacy "secretName" -}}
+{{- end -}}
+{{- if and $fromList (not $secret) -}}
+{{-   $secret = printf "%s-tls" $label -}}
+{{- end -}}
+{{- $name = $name | trunc 63 | trimSuffix "-" }}
+{{- if $index }}
+---
+{{- end }}
 # Traefik is k3s's default ingress controller (DEPLOYMENT.md), so this is a
 # plain Ingress with the traefik class — no IngressRoute CRD, no
 # service-specific annotation language.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "gateway.fullname" . }}
+  name: {{ $name }}
   labels:
-    {{- include "gateway.labels" . | nindent 4 }}
-  {{- if or .Values.ingress.annotations .Values.ingress.clusterIssuer }}
+    {{- include "gateway.labels" $ | nindent 4 }}
+  {{- if or $.Values.ingress.annotations $.Values.ingress.clusterIssuer }}
   annotations:
-    {{- with .Values.ingress.annotations }}
+    {{- with $.Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
     # The issuer annotation, only when a value is set (empty means no
     # cert-manager — a secret nothing writes) and the operator has not set
     # the same key in `ingress.annotations` above: a duplicate annotation
     # key is invalid YAML, so an explicit operator value wins.
-    {{- if and .Values.ingress.clusterIssuer (not (hasKey (.Values.ingress.annotations | default dict) "cert-manager.io/cluster-issuer")) }}
-    cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer }}
+    {{- if and $.Values.ingress.clusterIssuer (not (hasKey ($.Values.ingress.annotations | default dict) "cert-manager.io/cluster-issuer")) }}
+    cert-manager.io/cluster-issuer: {{ $.Values.ingress.clusterIssuer }}
     {{- end }}
   {{- end }}
 spec:
-  ingressClassName: {{ .Values.ingress.className }}
-  {{- if .Values.ingress.tls.enabled }}
+  ingressClassName: {{ $.Values.ingress.className }}
+  {{- if $.Values.ingress.tls.enabled }}
   tls:
     - hosts:
-        - {{ .Values.ingress.hostname | default .Values.ingress.host | quote }}
-      secretName: {{ .Values.ingress.tls.secretName }}
+        - {{ $host | quote }}
+      # cert-manager fills one secret per host; two Ingresses sharing a
+      # secret would fight over its SANs and leave one host without a cert.
+      secretName: {{ $secret }}
   {{- end }}
   rules:
-    - host: {{ .Values.ingress.hostname | default .Values.ingress.host | quote }}
+    - host: {{ $host | quote }}
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: {{ include "gateway.fullname" . }}
+                name: {{ include "gateway.fullname" $ }}
                 port:
-                  number: {{ .Values.service.port }}
+                  number: {{ $.Values.service.port }}
+{{- end }}
 {{- end }}

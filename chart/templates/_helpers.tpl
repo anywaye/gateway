@@ -27,3 +27,35 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
+
+{{/*
+A host becomes both an Ingress name suffix and a TLS secret name prefix. A
+host is a DNS name, so folding every non-alphanumeric run to a dash gives a
+stable, valid Kubernetes name without carrying a dot into a resource name.
+*/}}
+{{- define "gateway.ingressHostLabel" -}}
+{{- regexReplaceAll "[^a-z0-9]+" (lower .) "-" | trimAll "-" -}}
+{{- end -}}
+
+{{/*
+Normalise one ingress.hosts entry to host and secretName. An entry is a host
+string or a map with `host` and an optional `tlsSecretName`. An empty host is
+refused: it would be a catch-all rule taking traffic meant for other
+Ingresses on the same class.
+*/}}
+{{- define "gateway.ingressHostEntry" -}}
+{{- $raw := .entry -}}
+{{- $result := dict "host" "" "secretName" "" -}}
+{{- if kindIs "string" $raw -}}
+{{-   $_ := set $result "host" $raw -}}
+{{- else if kindIs "map" $raw -}}
+{{-   $_ := set $result "host" (default "" (get $raw "host")) -}}
+{{-   $_ := set $result "secretName" (default "" (get $raw "tlsSecretName")) -}}
+{{- else -}}
+{{-   fail "ingress.hosts entries must be a host string or a map with a host key" -}}
+{{- end -}}
+{{- if not (get $result "host") -}}
+{{-   fail "an ingress.hosts entry has no host" -}}
+{{- end -}}
+{{- toJson $result -}}
+{{- end -}}

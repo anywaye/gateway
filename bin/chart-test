@@ -4,7 +4,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-CHART=charts/gateway
+if [ -f chart/Chart.yaml ]; then
+  CHART=chart
+elif [ -f charts/gateway/Chart.yaml ]; then
+  CHART=charts/gateway
+else
+  echo "chart-test: no chart/Chart.yaml or charts/gateway/Chart.yaml" >&2
+  exit 1
+fi
 failures=0
 
 note() { printf '\n== %s\n' "$*"; }
@@ -27,17 +34,38 @@ assert_absent() {
   fi
 }
 
+count_of() {
+  printf '%s\n' "$2" | grep -c -- "$1" || true
+}
+
+assert_count() {
+  found="$(count_of "$2" "$3")"
+  if [ "$found" -eq "$4" ]; then
+    ok "$1 (found $found)"
+  else
+    bad "$1 — wanted $4, found $found"
+  fi
+}
+
 ingress_doc() {
   helm template gateway "$CHART" "$@" 2>&1 | awk '
-    /^
+    /^# Source: .*\/templates\/ingress.yaml$/ { f = 1; next }
     f && /^---$/ { exit }
+    f { print }
+  '
+}
+
+ingress_docs() {
+  helm template gateway "$CHART" "$@" 2>&1 | awk '
+    /^# Source: .*\/templates\/ingress.yaml$/ { f = 1; next }
+    f && /^---$/ { f = 0 }
     f { print }
   '
 }
 
 deployment_doc() {
   helm template gateway "$CHART" "$@" 2>&1 | awk '
-    /^
+    /^# Source: .*\/templates\/deployment.yaml$/ { f = 1; next }
     f && /^---$/ { exit }
     f { print }
   '
@@ -140,7 +168,101 @@ for shape in not-a-digest sha256:abc "sha256:$(printf '%063d' 0)z"; do
   assert "the refusal for '$shape' names image.digest" "image.digest" "$err"
 done
 
-note "5. helm lint"
+note "5. a host list renders one Ingress per host, with a distinct TLS secret"
+cat > "$override" <<'EOF'
+ingress:
+  hosts:
+    - host: primary.example.com
+    - host: secondary.example.org
+      tlsSecretName: secondary-manual-tls
+EOF
+docs=$(ingress_docs -f "$override")
+assert_count "two Ingresses are rendered" '^kind: Ingress$' "$docs" 2
+assert_count "both set ingressClassName traefik" 'ingressClassName: traefik' "$docs" 2
+assert_count "both carry the issuer annotation" 'cert-manager.io/cluster-issuer: letsencrypt-prod' "$docs" 2
+assert_count "both serve path /" 'path: /' "$docs" 2
+assert_count "both use Prefix" 'pathType: Prefix' "$docs" 2
+assert "the first host renders" 'host: "primary.example.com"' "$docs"
+assert "the second host renders" 'host: "secondary.example.org"' "$docs"
+assert "an absent secret name is derived from the host, keeping the -tls convention" \
+  'secretName: primary-example-com-tls' "$docs"
+assert "an explicit per-host secret name wins" \
+  'secretName: secondary-manual-tls' "$docs"
+assert "each Ingress has its own name" 'name: gateway-primary-example-com' "$docs"
+assert "the second Ingress has its own name" 'name: gateway-secondary-example-org' "$docs"
+assert_absent "the committed single host is gone from a list render" \
+  'api.anywaye.com' "$docs"
+
+note "6. the short (string) host form, operator annotations, and precedence"
+cat > "$override" <<'EOF'
+ingress:
+  annotations:
+    foo: bar
+  hosts:
+    - short.example.com
+    - other.example.net
+EOF
+docs=$(ingress_docs -f "$override")
+assert_count "string entries render one Ingress each" '^kind: Ingress$' "$docs" 2
+assert "a string entry renders its host" 'host: "short.example.com"' "$docs"
+assert "a string entry derives its TLS secret" 'secretName: short-example-com-tls' "$docs"
+assert_count "operator annotations reach every Ingress" 'foo: bar' "$docs" 2
+assert_count "the issuer reaches every Ingress" \
+  'cert-manager.io/cluster-issuer: letsencrypt-prod' "$docs" 2
+
+doc=$(ingress_doc --set ingress.hostname=legacy.example.com)
+assert "hosts absent: the legacy hostname override still renders" \
+  'host: "legacy.example.com"' "$doc"
+assert "hosts absent: the legacy TLS secret is unchanged" \
+  'secretName: gateway-tls' "$doc"
+doc=$(ingress_doc --set ingress.hosts[0]=list.example.com \
+  --set ingress.hostname=ignored.example.com --set ingress.host=ignored-too.example.com)
+assert "hosts present: the list wins over host and hostname" \
+  'host: "list.example.com"' "$doc"
+assert_absent "hosts present: hostname does not leak in" 'ignored.example.com' "$doc"
+assert_absent "hosts present: host does not leak in" 'ignored-too.example.com' "$doc"
+
+doc=$(ingress_doc --set ingress.tls.enabled=false \
+  --set ingress.hosts[0]=plaintext.example.com)
+assert_absent "tls.enabled=false renders no TLS block" 'secretName:' "$doc"
+assert "tls.enabled=false still renders the rule" 'host: "plaintext.example.com"' "$doc"
+
+note "7. an empty host is refused, and the committed chart ships no host list"
+cat > "$override" <<'EOF'
+ingress:
+  hosts:
+    - host: ""
+EOF
+if helm template gateway "$CHART" -f "$override" >/dev/null 2>&1; then
+  bad "a host entry with no host is refused — it rendered instead"
+else
+  ok "a host entry with no host is refused"
+fi
+if helm template gateway "$CHART" \
+  --set ingress.host="" --set ingress.hostname="" >/dev/null 2>&1; then
+  bad "enabled ingress with no host at all is refused — it rendered instead"
+else
+  ok "enabled ingress with no host at all is refused"
+fi
+cat > "$override" <<'EOF'
+ingress:
+  host: ""
+  hostname: ""
+  hosts:
+    - only.example.com
+EOF
+if helm template gateway "$CHART" -f "$override" >/dev/null 2>&1; then
+  ok "a host list needs no legacy host"
+else
+  bad "a host list with no legacy host was refused"
+fi
+if grep -qE '^[[:space:]]+hosts:[[:space:]]*\[[^]]' "$CHART/values.yaml"; then
+  bad "the committed values ship no hostnames in ingress.hosts"
+else
+  ok "the committed values ship no hostnames in ingress.hosts"
+fi
+
+note "8. helm lint"
 if helm lint "$CHART" >/dev/null 2>&1; then
   ok "helm lint passes"
 else

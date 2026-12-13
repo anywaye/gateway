@@ -117,8 +117,29 @@ ingress:
   className: traefik
   # The platform's front-door name: `api.anywaye.com`, the plan's public door
   # (PLAN-names-urls-rollout.md §1). Per-tenant deployments override it.
+  # Kept for backward compatibility; used only when `hosts` below is empty.
   host: api.anywaye.com
   hostname: ""
+  # One Ingress is rendered per entry, all pointing at this chart's Service.
+  # An entry is either a host string:
+  #
+  #   hosts:
+  #     - api.example.com
+  #
+  # or a map with an optional per-host TLS secret:
+  #
+  #   hosts:
+  #     - host: api.example.com
+  #     - host: other.example.org
+  #       tlsSecretName: other-tls
+  #
+  # When `tlsSecretName` is absent it is derived from the host by folding
+  # non-alphanumerics to dashes and adding `-tls` (the shape of the legacy
+  # `tls.secretName`). cert-manager fills each secret from `clusterIssuer`.
+  # This list takes precedence over `hostname`/`host`; leave it empty to keep
+  # the single-host behaviour. The chart names no product or customer here —
+  # which hostnames gateway serves is an operator decision, not a chart one.
+  hosts: []
   # The cert-manager ClusterIssuer that fills `ingress.tls.secretName`:
   # `letsencrypt-prod`, the issuer the substrate's install creates
   # (DEPLOYMENT.md, "The ACME solver"). The chart NAMES the issuer and never
