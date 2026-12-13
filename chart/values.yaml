@@ -133,9 +133,10 @@ ingress:
   #     - host: other.example.org
   #       tlsSecretName: other-tls
   #
-  # When `tlsSecretName` is absent it is derived from the host by folding
-  # non-alphanumerics to dashes and adding `-tls` (the shape of the legacy
-  # `tls.secretName`). cert-manager fills each secret from `clusterIssuer`.
+  # When `tlsSecretName` is absent, a new host's secret is derived by folding
+  # non-alphanumerics to dashes and adding `-tls`; a host equal to `hostname`
+  # or `host` keeps the legacy `tls.secretName` and the release Ingress name.
+  # cert-manager fills each secret from `clusterIssuer`.
   # This list takes precedence over `hostname`/`host`; leave it empty to keep
   # the single-host behaviour. The chart names no product or customer here —
   # which hostnames gateway serves is an operator decision, not a chart one.

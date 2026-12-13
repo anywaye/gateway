@@ -14,13 +14,16 @@
 {{- $label := include "gateway.ingressHostLabel" $host -}}
 {{- $secret := get $entry "secretName" -}}
 {{- $name := include "gateway.fullname" $ -}}
-{{- if $fromList -}}
-{{-   $name = printf "%s-%s" (include "gateway.fullname" $) $label -}}
+{{- $isLegacy := and (ne $legacyHost "") (eq (lower $host) (lower $legacyHost)) -}}
+{{- if or (not $fromList) $isLegacy -}}
+{{-   if not $secret -}}
+{{-     $secret = get $legacy "secretName" -}}
+{{-   end -}}
 {{- else -}}
-{{-   $secret = get $legacy "secretName" -}}
-{{- end -}}
-{{- if and $fromList (not $secret) -}}
-{{-   $secret = printf "%s-tls" $label -}}
+{{-   $name = printf "%s-%s" (include "gateway.fullname" $) $label -}}
+{{-   if not $secret -}}
+{{-     $secret = printf "%s-tls" $label -}}
+{{-   end -}}
 {{- end -}}
 {{- $name = $name | trunc 63 | trimSuffix "-" }}
 {{- if $index }}

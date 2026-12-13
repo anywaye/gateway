@@ -193,7 +193,43 @@ assert "the second Ingress has its own name" 'name: gateway-secondary-example-or
 assert_absent "the committed single host is gone from a list render" \
   'api.anywaye.com' "$docs"
 
-note "6. the short (string) host form, operator annotations, and precedence"
+note "6. a legacy host in the list keeps its Ingress name and TLS secret"
+cat > "$override" <<'EOF'
+ingress:
+  hosts:
+    - host: api.anywaye.com
+    - host: added.example.org
+EOF
+docs=$(ingress_docs -f "$override")
+assert_count "two Ingresses are rendered" '^kind: Ingress$' "$docs" 2
+assert_count "the legacy host keeps the release name" '^  name: gateway$' "$docs" 1
+assert_count "the legacy host keeps its TLS secret" \
+  '^      secretName: gateway-tls$' "$docs" 1
+assert "the legacy host still renders" 'host: "api.anywaye.com"' "$docs"
+assert_count "the new host gets its own name" \
+  '^  name: gateway-added-example-org$' "$docs" 1
+assert_count "the new host gets its own secret" \
+  '^      secretName: added-example-org-tls$' "$docs" 1
+assert "the new host still renders" 'host: "added.example.org"' "$docs"
+
+cat > "$override" <<'EOF'
+ingress:
+  hosts:
+    - host: api.anywaye.com
+      tlsSecretName: custom-legacy-tls
+    - host: added.example.org
+      tlsSecretName: custom-added-tls
+EOF
+docs=$(ingress_docs -f "$override")
+assert_count "an explicit secret overrides the legacy default" \
+  '^      secretName: custom-legacy-tls$' "$docs" 1
+assert_count "an explicit secret still works for a new host" \
+  '^      secretName: custom-added-tls$' "$docs" 1
+assert_absent "the legacy default is gone when overridden" 'secretName: gateway-tls' "$docs"
+assert_count "the legacy host keeps its name with an explicit secret" \
+  '^  name: gateway$' "$docs" 1
+
+note "7. the short (string) host form, operator annotations, and precedence"
 cat > "$override" <<'EOF'
 ingress:
   annotations:
@@ -227,7 +263,7 @@ doc=$(ingress_doc --set ingress.tls.enabled=false \
 assert_absent "tls.enabled=false renders no TLS block" 'secretName:' "$doc"
 assert "tls.enabled=false still renders the rule" 'host: "plaintext.example.com"' "$doc"
 
-note "7. an empty host is refused, and the committed chart ships no host list"
+note "8. an empty host is refused, and the committed chart ships no host list"
 cat > "$override" <<'EOF'
 ingress:
   hosts:
@@ -262,7 +298,7 @@ else
   ok "the committed values ship no hostnames in ingress.hosts"
 fi
 
-note "8. helm lint"
+note "9. helm lint"
 if helm lint "$CHART" >/dev/null 2>&1; then
   ok "helm lint passes"
 else

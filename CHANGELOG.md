@@ -35,6 +35,21 @@ dependency versions follow npm's own rules.
   programs were truncated (`/^`) and could not run, so they were repaired —
   the gate was green only because this script was never wired into it.
 
+- **Chart 0.1.15: Argo must target `0.1.15` for multi-host ingress.**
+  `Chart.yaml`'s `version` moves from `0.1.14` to `0.1.15` — it is the OCI tag
+  the publish workflow pushes and the value the substrate's `Application`
+  `targetRevision` must match. A `targetRevision` left at `0.1.14` keeps
+  rendering the old single-host Ingress after this change lands, and Argo
+  reports no error: a chart version bump without the substrate bump is a
+  chart that never deploys. A host in `hosts` that equals the resolved legacy
+  host (`hostname | default host`) now keeps the release name (`gateway`) and,
+  unless its entry sets `tlsSecretName`, the legacy `ingress.tls.secretName`
+  (`gateway-tls`) — so moving the existing front door into the list neither
+  renames its Ingress nor reissues its certificate. New hosts still get
+  derived names and secrets, and an explicit `tlsSecretName` wins for every
+  host. `bin/chart-test` proves the legacy host keeps `gateway`/`gateway-tls`
+  beside a second host with its own Ingress and secret.
+
 - **Identity's public operations cross gateway with no credential and no
   table entry.** Measured on the live box: `POST /v1/signup-timestamp` was
   `200` direct to identity and `401` through gateway, and `POST /v1/users`
