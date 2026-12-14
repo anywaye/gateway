@@ -56,3 +56,10 @@ if [ -f bin/deploy ] && grep -q '^sed_inplace() {' bin/deploy; then
   rm -f "$tmp"
   ok 'portable sed_inplace edits a manifest on this host'
 fi
+
+# 5. GHCR auth is delegated to the one shared helper; no PAT login guidance.
+grep -q 'ghcr-login' bin/publish || fail 'publish does not call the shared ghcr-login helper'
+if grep -q 'echo "$GH_TOKEN" | docker login\|echo "$GH_TOKEN" | helm registry login' bin/publish; then
+  fail 'publish still documents PAT-based docker/helm login'
+fi
+ok 'publish delegates GHCR auth to the shared ghcr-login helper'

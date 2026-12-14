@@ -39,6 +39,20 @@ run_bounded() {
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
+# GHCR auth is delegated to the single shared helper in kit/bin/ghcr-login.
+# Resolve it from the sibling repo or ANYWAYE_GHCR_LOGIN. No token comes from
+# chat, argv or the environment here.
+ghcr_login() {
+  local helper="${ANYWAYE_GHCR_LOGIN:-}"
+  if [ -z "$helper" ]; then
+    helper="$(cd "$SERVICE_DIR/.." 2>/dev/null && pwd)/kit/bin/ghcr-login"
+    [ -x "$helper" ] || helper="${HOME}/.config/anywaye/bin/ghcr-login"
+  fi
+  [ -x "$helper" ] || die "ghcr-login helper not found — set ANYWAYE_GHCR_LOGIN to the kit/bin/ghcr-login path"
+  info "auth: using the existing gh session via shared ghcr-login helper (no PAT in chat or argv)"
+  "$helper" || die "GHCR login failed — see ghcr-login output; do not paste a token into chat"
+}
+
 usage() {
   sed -n '2,/^# --/p' "$SELF" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
@@ -72,9 +86,9 @@ Examples:
   echo "$GH_TOKEN" | bin/publish --sandbox
 
 Auth (local publish):
-  echo "$GH_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
-  echo "$GH_TOKEN" | helm registry login ghcr.io -u USERNAME --password-stdin
-  gh auth login --with-token < token.txt
+  Uses the existing gh CLI session via kit/bin/ghcr-login (write:packages).
+  If scopes are missing, the human runs: gh auth refresh -h github.com -s write:packages
+  Never paste a PAT into chat or pass one as an argument.
 
 EOF
 }
@@ -285,32 +299,12 @@ esac
 
 if ! has_cmd git; then die "git not found — install git"; fi
 
-check_auth() {
-  local has_ghcr=0
-  if [ -f "$HOME/.docker/config.json" ] && grep -q "ghcr.io" "$HOME/.docker/config.json" 2>/dev/null; then
-    has_ghcr=1
-  fi
-  if [ "$has_ghcr" -eq 0 ]; then
-    cat >&2 <<'EOF'
-publish: not logged in to ghcr.io — refusing to push unauthenticated.
 
-  Log in with a token via stdin (never argv):
-
-    echo "$GH_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
-    echo "$GH_TOKEN" | helm registry login ghcr.io -u USERNAME --password-stdin
-    echo "$GH_TOKEN" | gh auth login --with-token
-
-  The token needs packages:write (and read:packages for pull).
-  Never pass a token as an argument — it lands in shell history and logs.
-EOF
-    exit 1
-  fi
-}
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  check_auth
+  ghcr_login
 else
-  info "dry-run: would check auth — docker login ghcr.io, helm registry login ghcr.io"
+  info "dry-run: would use the shared ghcr-login helper (existing gh session; no PAT in chat or argv)"
 fi
 
 SERVICE_DIR="$(cd "$SERVICE_DIR" && pwd)"
