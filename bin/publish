@@ -11,6 +11,7 @@ IMAGE=""
 TAG=""
 GIT_REF="HEAD"
 PLATFORMS=""
+HOST_ARCH=0
 DRY_RUN=0
 SANDBOX=0
 SANDBOX_NAME="anywaye-build"
@@ -38,6 +39,20 @@ run_bounded() {
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
+# GHCR auth is delegated to the single shared helper in kit/bin/ghcr-login.
+# Resolve it from the sibling repo or ANYWAYE_GHCR_LOGIN. No token comes from
+# chat, argv or the environment here.
+ghcr_login() {
+  local helper="${ANYWAYE_GHCR_LOGIN:-}"
+  if [ -z "$helper" ]; then
+    helper="$(cd "$SERVICE_DIR/.." 2>/dev/null && pwd)/kit/bin/ghcr-login"
+    [ -x "$helper" ] || helper="${HOME}/.config/anywaye/bin/ghcr-login"
+  fi
+  [ -x "$helper" ] || die "ghcr-login helper not found — set ANYWAYE_GHCR_LOGIN to the kit/bin/ghcr-login path"
+  info "auth: using the existing gh session via shared ghcr-login helper (no PAT in chat or argv)"
+  "$helper" || die "GHCR login failed — see ghcr-login output; do not paste a token into chat"
+}
+
 usage() {
   sed -n '2,/^# --/p' "$SELF" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
@@ -52,9 +67,11 @@ Options:
   --registry URL        OCI registry for charts [oci://ghcr.io/anywaye/charts]
   --tag TAG             image+chart tag [Chart.yaml version, default 0.1.0]
   --git-ref REF         git ref to derive sha tag from [HEAD]
-  --platforms LIST      comma-separated platforms, e.g. linux/amd64,linux/arm64
-                        default: host arch (single-arch) with a loud note.
-                        When LIST contains a comma, buildx is required.
+  --platforms LIST      comma-separated platforms [default: linux/amd64].
+                        Must include linux/amd64 (prod k3s nodes) unless
+                        --host-arch is given. A comma list needs buildx.
+  --host-arch           explicit local opt-out: build for the host arch with
+                        no --platform. NOT deployable to prod k3s.
   --dry-run             print every command that would run, do not execute
   --sandbox             provision (or reuse) an instabox sandbox named
                         --sandbox-name and prepare it for publishing
@@ -62,15 +79,16 @@ Options:
   --help                this text
 
 Examples:
-  bin/publish --dry-run
-  bin/publish --service-dir . --image ghcr.io/anywaye/gateway
+  bin/publish --dry-run                       # defaults to linux/amd64
+  bin/publish --dry-run --host-arch           # local host-arch build only
+  bin/publish --service-dir . --image ghcr.io/anywaye/gateway --platforms linux/amd64
   bin/publish --sandbox --dry-run
   echo "$GH_TOKEN" | bin/publish --sandbox
 
 Auth (local publish):
-  echo "$GH_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
-  echo "$GH_TOKEN" | helm registry login ghcr.io -u USERNAME --password-stdin
-  gh auth login --with-token < token.txt
+  Uses the existing gh CLI session via kit/bin/ghcr-login (write:packages).
+  If scopes are missing, the human runs: gh auth refresh -h github.com -s write:packages
+  Never paste a PAT into chat or pass one as an argument.
 
 EOF
 }
@@ -91,6 +109,7 @@ while [ "$#" -gt 0 ]; do
     --git-ref=*) GIT_REF="${1#*=}"; shift ;;
     --platforms) PLATFORMS="$2"; shift 2 ;;
     --platforms=*) PLATFORMS="${1#*=}"; shift ;;
+    --host-arch) HOST_ARCH=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --sandbox) SANDBOX=1; shift ;;
     --sandbox-name) SANDBOX_NAME="$2"; shift 2 ;;
@@ -101,6 +120,25 @@ while [ "$#" -gt 0 ]; do
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
+
+# PROD PLATFORM GUARD (same small pattern in every service repo)
+# Images are pulled by linux/amd64 k3s nodes. Default to that arch; the only
+# host-arch build is the explicit --host-arch opt-out (local experiments only).
+# A named list must include linux/amd64 so it stays deployable to prod.
+if [ "$HOST_ARCH" -eq 1 ] && [ -n "$PLATFORMS" ]; then
+  die "--host-arch and --platforms are mutually exclusive — choose a prod image or a local host-arch image"
+fi
+if [ "$HOST_ARCH" -eq 1 ]; then
+  PLATFORMS=""
+elif [ -z "$PLATFORMS" ]; then
+  PLATFORMS="linux/amd64"
+else
+  case ",$PLATFORMS," in
+    *,linux/amd64,*) : ;;
+    *) die "platforms '$PLATFORMS' excludes linux/amd64, which prod k3s nodes run — pass --platforms linux/amd64, or --host-arch for a local build" ;;
+  esac
+fi
+# END PROD PLATFORM GUARD
 
 do_sandbox() {
 
@@ -261,32 +299,12 @@ esac
 
 if ! has_cmd git; then die "git not found — install git"; fi
 
-check_auth() {
-  local has_ghcr=0
-  if [ -f "$HOME/.docker/config.json" ] && grep -q "ghcr.io" "$HOME/.docker/config.json" 2>/dev/null; then
-    has_ghcr=1
-  fi
-  if [ "$has_ghcr" -eq 0 ]; then
-    cat >&2 <<'EOF'
-publish: not logged in to ghcr.io — refusing to push unauthenticated.
 
-  Log in with a token via stdin (never argv):
-
-    echo "$GH_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
-    echo "$GH_TOKEN" | helm registry login ghcr.io -u USERNAME --password-stdin
-    echo "$GH_TOKEN" | gh auth login --with-token
-
-  The token needs packages:write (and read:packages for pull).
-  Never pass a token as an argument — it lands in shell history and logs.
-EOF
-    exit 1
-  fi
-}
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  check_auth
+  ghcr_login
 else
-  info "dry-run: would check auth — docker login ghcr.io, helm registry login ghcr.io"
+  info "dry-run: would use the shared ghcr-login helper (existing gh session; no PAT in chat or argv)"
 fi
 
 SERVICE_DIR="$(cd "$SERVICE_DIR" && pwd)"
@@ -358,11 +376,10 @@ if printf '%s' "$git_sha" | grep -qE '^[0-9a-f]{40}$'; then
 fi
 info "git ref: $GIT_REF -> $git_sha (tag $sha_tag)"
 
-if [ -z "$PLATFORMS" ]; then
-  info "platforms: host arch only (single-arch)"
-  info "note: workflow builds linux/amd64,linux/arm64 — pass --platforms linux/amd64,linux/arm64 when buildx is available for a manifest list"
+if [ "$HOST_ARCH" -eq 1 ]; then
+  info "platforms: host arch only (single-arch), explicit --host-arch — NOT deployable to prod k3s"
 else
-  info "platforms: $PLATFORMS"
+  info "platforms: $PLATFORMS (linux/amd64 by default)"
   case "$PLATFORMS" in
     *,*)
       if ! docker buildx version >/dev/null 2>&1; then
