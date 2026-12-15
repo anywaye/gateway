@@ -61,6 +61,8 @@ type Options struct {
 	Limiter RateLimiter
 
 	APIKeys *ApiKeyOptions
+
+	CORS *CORSConfig
 }
 
 // ApiKeyOptions is the API-key surface's configuration: the store both the gate
@@ -140,6 +142,13 @@ var ErrNotConfigured = errors.New("httpapi: invalid configuration")
 //
 // `import.meta.main` in `src/index.ts` (removed at cutover) is the same boundary: importing this
 // package must never open a socket. `cmd/gateway` is what listens.
+//
+// The CORS gate wraps the assembled handler last, outside the limiter, the
+// credential gates and the router. That is the only position from which a
+// preflight can be answered without a token or a counted request, and from
+// which a 401, a 429 or a refusal from a service still carries the origin's
+// headers. It matches on `/v1/` alone, so the two probes and the four `/auth`
+// routes keep their same-origin behaviour.
 func New(options Options) (http.Handler, error) {
 	if err := options.validate(); err != nil {
 		return nil, err
@@ -174,7 +183,7 @@ func New(options Options) (http.Handler, error) {
 	router.Method(http.MethodHead, "/readyz", headOf(svc.Readiness))
 
 	if options.Routes == nil && options.VHosts == nil && options.IdentityBaseURL == "" {
-		return router, nil
+		return corsMiddleware(router, options.CORS), nil
 	}
 
 	var table RouteTable
@@ -210,7 +219,8 @@ func New(options Options) (http.Handler, error) {
 		scopeGate(options.Verifier, table),
 		vhostGate(vhosts, options.UpstreamTimeout, options.Assert),
 	)
-	return &mount{Router: router, handler: compose(proxied, gates...)}, nil
+	handler := &mount{Router: router, handler: compose(proxied, gates...)}
+	return corsMiddleware(handler, options.CORS), nil
 }
 
 func everyRequest(telemetry, limiter func(http.Handler) http.Handler, gates ...func(http.Handler) http.Handler) []func(http.Handler) http.Handler {
@@ -420,6 +430,9 @@ func (o Options) validate() error {
 	}
 	if o.UpstreamTimeout < 0 || (o.UpstreamTimeout > 0 && o.UpstreamTimeout < time.Millisecond) {
 		return fmt.Errorf("%w: Options.UpstreamTimeout must be zero (meaning %s) or at least 1ms, got %s", ErrNotConfigured, DefaultUpstreamTimeout, o.UpstreamTimeout)
+	}
+	if o.CORS != nil && len(o.CORS.allowed) == 0 {
+		return fmt.Errorf("%w: Options.CORS has no allowed origins; leave it nil to emit no CORS headers at all", ErrNotConfigured)
 	}
 
 	seen := make(map[string]struct{}, len(o.Probes))
