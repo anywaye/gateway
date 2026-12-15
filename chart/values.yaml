@@ -163,7 +163,7 @@ ingress:
 
 # The clear environment, rendered into a ConfigMap the Deployment reads with
 # `envFrom`. Every key is one the shipped binary reads — each is in
-# `internal/httpapi/runtime.go`'s list of sixteen. The chart carries the eleven
+# `internal/httpapi/runtime.go`'s list of sixteen. The chart carries the twelve
 # a launch deployment sets; `IDENTITY_JWKS_URL` is left at its default, the same
 # way `docker-compose.yml` leaves it.
 # `GATEWAY_OTEL_ENDPOINT` is read by `internal/telemetry`, not the runtime
