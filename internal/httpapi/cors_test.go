@@ -65,7 +65,7 @@ func corsUpstreamConfig(t *testing.T, vars map[string]string) (Config, *upstream
 	})
 
 	vars["ROUTE_TABLE"] = fmt.Sprintf(
-		`{"/v1/ok":{"baseUrl":%q,"public":true},"/v1/bad":{"baseUrl":%q,"public":true}}`,
+		`{"/v1/ok":{"baseUrl":%q,"public":true,"stripPrefix":false},"/v1/bad":{"baseUrl":%q,"public":true,"stripPrefix":false}}`,
 		service.Origin(), service.Origin(),
 	)
 	return corsConfig(t, vars), service
@@ -134,7 +134,7 @@ func TestCORSIsOffWhenNothingConfiguredIt(t *testing.T) {
 		status int
 	}{
 		{"a private API route", http.MethodGet, "/v1/me", http.StatusUnauthorized},
-		{"an API preflight", http.MethodOptions, "/v1/me", http.StatusNotFound},
+		{"an API preflight", http.MethodOptions, "/v1/me", http.StatusUnauthorized},
 		{"liveness", http.MethodGet, "/healthz", http.StatusOK},
 		{"readiness", http.MethodGet, "/readyz", http.StatusOK},
 		{"the auth surface", http.MethodGet, "/auth/me", http.StatusNotFound},
@@ -169,10 +169,6 @@ func TestCORSHeadersWrapEveryKindOfV1Answer(t *testing.T) {
 			status: http.StatusUnauthorized, body: "application/problem+json",
 		},
 		{
-			name: "a 404 route refusal", method: http.MethodOptions, path: "/v1/me",
-			status: http.StatusNotFound, body: "application/json",
-		},
-		{
 			name: "a relayed 200", method: http.MethodGet, path: "/v1/ok",
 			status: http.StatusOK, body: "application/json",
 		},
@@ -199,21 +195,52 @@ func TestCORSHeadersWrapEveryKindOfV1Answer(t *testing.T) {
 	}
 }
 
-func TestCORSHeadersSurviveAThrottledAnswer(t *testing.T) {
-	config := corsConfig(t, map[string]string{"CORS_ALLOW_ORIGINS": corsAllowedOrigin})
+func TestCORSHeadersWrapARouteRefusal(t *testing.T) {
+	config, err := NewCORSConfig(corsAllowedOrigin)
+	if err != nil {
+		t.Fatalf("building the CORS config: %v", err)
+	}
 
-	var throttled *httptest.ResponseRecorder
-	for i := 0; i < 65; i++ {
-		rec := corsAsk(t, config.Options, http.MethodGet, "/v1/api-keys", map[string]string{"Origin": corsAllowedOrigin})
-		if rec.Code == http.StatusTooManyRequests {
-			throttled = rec
-			break
+	rec := corsAsk(t, Options{CORS: config}, http.MethodOptions, "/v1/me", map[string]string{"Origin": corsAllowedOrigin})
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status is %d, want the reference's 404; body: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type is %q, want application/json", got)
+	}
+	assertCORSActual(t, rec, corsAllowedOrigin)
+}
+
+type corsRefuseSecond struct{ calls int }
+
+func (l *corsRefuseSecond) Wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.calls++
+		if l.calls == 1 {
+			next.ServeHTTP(w, r)
+			return
 		}
+		RateLimitRefuser(w, r, http.StatusTooManyRequests, "rate_limited", "too many requests for this window")
+	})
+}
+
+func TestCORSHeadersSurviveAThrottledAnswer(t *testing.T) {
+	config, err := NewCORSConfig(corsAllowedOrigin)
+	if err != nil {
+		t.Fatalf("building the CORS config: %v", err)
 	}
-	if throttled == nil {
-		t.Fatal("the /v1/api-keys allowance was never exhausted, so this test never reached the 429 it is about")
+	options := Options{CORS: config, Limiter: &corsRefuseSecond{}}
+	headers := map[string]string{"Origin": corsAllowedOrigin}
+
+	if first := corsAsk(t, options, http.MethodGet, "/v1/me", headers); first.Code == http.StatusTooManyRequests {
+		t.Fatal("the fake limiter refused the first request, so the 429 assertion would be vacuous")
 	}
 
+	throttled := corsAsk(t, options, http.MethodGet, "/v1/me", headers)
+	if throttled.Code != http.StatusTooManyRequests {
+		t.Fatalf("status is %d, want 429; body: %s", throttled.Code, throttled.Body.String())
+	}
 	if got := throttled.Header().Get("Content-Type"); got != "application/problem+json" {
 		t.Errorf("Content-Type is %q on the 429, want application/problem+json", got)
 	}
@@ -222,7 +249,7 @@ func TestCORSHeadersSurviveAThrottledAnswer(t *testing.T) {
 
 func TestCORSPreflightIsAnsweredWithoutACredentialOrACounter(t *testing.T) {
 	config, service := corsUpstreamConfig(t, map[string]string{
-		"CORS_ALLOW_ORIGINS": corsAllowedOrigin,
+		"CORS_ALLOW_ORIGINS":  corsAllowedOrigin,
 		"RATE_LIMIT_REQUESTS": "1",
 	})
 
