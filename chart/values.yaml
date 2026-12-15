@@ -163,7 +163,7 @@ ingress:
 
 # The clear environment, rendered into a ConfigMap the Deployment reads with
 # `envFrom`. Every key is one the shipped binary reads — each is in
-# `internal/httpapi/runtime.go`'s list of fifteen. The chart carries the eleven
+# `internal/httpapi/runtime.go`'s list of sixteen. The chart carries the eleven
 # a launch deployment sets; `IDENTITY_JWKS_URL` is left at its default, the same
 # way `docker-compose.yml` leaves it.
 # `GATEWAY_OTEL_ENDPOINT` is read by `internal/telemetry`, not the runtime
@@ -187,6 +187,13 @@ env:
   IDENTITY_JWKS_URL: "http://identity.identity.svc.cluster.local:8080/.well-known/jwks.json"
   # The `aud` every token must be addressed to — gateway's own client id.
   GATEWAY_CLIENT_ID: "gateway"
+  # Exact browser origins allowed to call /v1/*, comma-separated. Operator-owned
+  # per gateway deployment: list the registered client origins this gateway
+  # serves, as browser origins come from identity's OIDC client registrations.
+  # Exact origins only — no wildcards — and no credentials, because /v1/* is
+  # bearer-token traffic. /auth/* stays same-origin and never gets CORS headers.
+  # Empty (the default) emits no CORS headers at all.
+  CORS_ALLOW_ORIGINS: ""
   GATEWAY_ERROR_REPORTING_DSN: "http://c5342cbf-5a88-464e-9576-cc8b40d0730b@glitchtip.default.svc.cluster.local:8095/1"
   GATEWAY_RELEASE: "0.1.0"
   # How long a fetched key set is reused, in milliseconds. Also the

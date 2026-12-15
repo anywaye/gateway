@@ -801,6 +801,7 @@ environment, so a test can build two differently configured apps in one process.
 | `IDENTITY_JWKS_TTL_MS`   | `300000`                    | How long a fetched key set is reused, in milliseconds.              |
 | `GATEWAY_CLIENT_ID`        | `gateway`                     | The `aud` gateway accepts — gateway's own client id.                   |
 | `IDENTITY_URL`           | `http://localhost:8080`     | identity's base URL for the `/auth` calls: where a session is *requested*, as against `IDENTITY_ISSUER`, which is where tokens are *verified*. http(s), no path. **The browser surface needs this AND `REDIS_URL`** — one without the other serves no `/auth/*` route, because a per-process session store is the shape that would sign a browser out on the next restart. |
+| `CORS_ALLOW_ORIGINS`     | unset (no CORS)             | Comma-separated **exact** browser origins allowed to call `/v1/*`, e.g. `https://app.example.com,https://console.example.com`. Operator-owned per deployment: list the registered client origins this gateway serves. `https://host[:port]` only, plus plain `http` on loopback for local development; no wildcards, paths, queries or fragments, and a malformed value refuses boot. Empty emits **no** CORS headers at all. Bearer-token traffic only — no `Access-Control-Allow-Credentials`; `/auth/*`, `/healthz` and `/readyz` are untouched. |
 | `RATE_LIMIT_REQUESTS`    | `600`                       | Requests per window on the general allowance. Integer ≥ 1; `0` is a startup error, not "unlimited". |
 | `RATE_LIMIT_WINDOW_MS`   | `60000`                     | Length of that window in milliseconds. Integer ≥ 1. |
 | `TRUSTED_PROXIES`        | `0`                         | How many proxies append to `X-Forwarded-For`, and therefore how much of it is believed. `0` believes none of it and keys on the socket peer. |
@@ -833,14 +834,31 @@ listed in [Routing](#routing), which is the same rule for the same reason —
 `ROUTE_TABLE={"/v1/p*":"http://pantry"}` is a routing decision that would never
 fire, and a gateway that started anyway would answer 404 for it forever.
 
-**Which of these the Go service reads.** All of them but one. `RuntimeOptions`
-reads fifteen variables; the reference's `runtimeOptions` reads sixteen, and the one
-it does not read is `REDIS_PREFIX` — a key prefix the reference takes from the
-environment and Go hard-codes empty, because the reference's own value is a
-compile-time constant that `runtimeOptions` merely forwards (`runtime.go:480-482`
-says so, and says why an empty prefix is the deliberate choice rather than a
-missing one). The Go service therefore *does* read `IDENTITY_ISSUER`, and setting
-it in a compose file now configures a verifier rather than a `404`.
+`CORS_ALLOW_ORIGINS` is likewise validated at startup and matched exactly on
+request. An allowed origin gets `Access-Control-Allow-Origin` and `Vary: Origin`
+on *every* `/v1/*` answer — including the 401, 404, 429 and 503 problem
+documents — and a browser's preflight (`OPTIONS` with `Origin` and
+`Access-Control-Request-Method`) is answered at the edge with 204, the allowed
+methods, `authorization, content-type, accept` and a 600-second max-age, with
+no token, counter or upstream call in the way. A disallowed origin gets no CORS
+headers on an actual answer, and its preflight is refused with the problem
+envelope's 403. No `Origin` at all means gateway behaves exactly as before:
+native and desktop clients never see a CORS header. The gate wraps `/v1/*`
+only; `/auth/*` stays same-origin and the two probes stay untouched. The
+TypeScript reference has no CORS surface, so the default of an empty allowlist
+also keeps the equivalence scenarios byte-identical.
+
+**Which of these the Go service reads.** All but one, plus one. `RuntimeOptions`
+reads sixteen variables. Of the reference's sixteen, the one it does not read is
+`REDIS_PREFIX` — a key prefix the reference takes from the environment and Go
+hard-codes empty, because the reference's own value is a compile-time constant
+that `runtimeOptions` merely forwards (`runtime.go:480-482` says so, and says why
+an empty prefix is the deliberate choice rather than a missing one). Go's
+sixteenth is `CORS_ALLOW_ORIGINS`, which the TypeScript reference never reads:
+browser CORS on `/v1/*` is operator-owned configuration of the shipped Go
+gateway, not part of the reference's contract. The Go service therefore *does*
+read `IDENTITY_ISSUER`, and setting it in a compose file now configures a
+verifier rather than a `404`.
 `TestTheRuntimeReaderReadsExactlyTheseVariables` reads `runtime.go`'s own source and
 holds the list as an **exhaustive set**, so an unexpected variable and a variable
 that stopped being read are both failures. (It was `…ReadsNoOtherVariable`, which
@@ -1352,12 +1370,12 @@ a verifier: `createApp({})` does not register `/auth/*` without an identity to
 ask, so the reference answers `404` on all four with nothing configured — and so
 does the Go service.
 
-**A started Go gateway reads fifteen environment variables, not five.** `PORT`;
+**A started Go gateway reads sixteen environment variables, not five.** `PORT`;
 `ROUTE_TABLE`; the four `ASSERTION_*` (`ISSUER`, `SIGNING_KEY_FILE`,
 `SIGNING_KEY_ID`, `TTL_MS`); `IDENTITY_URL`; `IDENTITY_ISSUER`,
 `IDENTITY_JWKS_URL`, `IDENTITY_JWKS_TTL_MS` and `GATEWAY_CLIENT_ID`;
-`REDIS_URL`; and the limiter's three, `RATE_LIMIT_REQUESTS`,
-`RATE_LIMIT_WINDOW_MS` and `TRUSTED_PROXIES`. The list is written out rather than
+`CORS_ALLOW_ORIGINS`; `REDIS_URL`; and the limiter's three,
+`RATE_LIMIT_REQUESTS`, `RATE_LIMIT_WINDOW_MS` and `TRUSTED_PROXIES`. The list is written out rather than
 counted because `TestTheRuntimeReaderReadsExactlyTheseVariables` holds it as an
 exhaustive set in both directions — a variable that starts being read and a
 variable that stops are both failures. So there is no longer a class of variable
