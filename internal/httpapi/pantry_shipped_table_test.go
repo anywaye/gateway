@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anywaye/gateway/internal/auth"
 	"github.com/anywaye/gateway/internal/testkeys"
 )
 
@@ -211,6 +212,38 @@ func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.
 			if feedback.BaseURL != feedbackBaseURL {
 				t.Errorf("%s /v1/feedback points at %q, want %q", file, feedback.BaseURL, feedbackBaseURL)
 			}
+			if want := []string{"sub", "account_id"}; !reflect.DeepEqual(feedback.Principal, want) {
+				t.Fatalf("%s /v1/feedback declares principal %v, want %v — without both claims feedback cannot learn who called", file, feedback.Principal, want)
+			}
+
+			const subject = "feedback-user-1"
+			const account = "cd000000-0000-4000-8000-000000000005"
+			minter := testMinter(t)
+			proxy := newRouteProxy(proxyOptions{Routes: table, Assertion: minter})
+
+			shippedRoute, ok := ResolveRoute(table, "/v1/feedback/")
+			if !ok || shippedRoute.Prefix != "/v1/feedback" {
+				t.Fatalf("%s: /v1/feedback/ does not resolve to the feedback prefix", file)
+			}
+			caller := Principal{Sub: subject, Claims: auth.ClaimsFrom(map[string]any{"sub": subject, "account_id": account})}
+			shippedJWS, err := proxy.assertionFor(withPrincipal(httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/feedback/", nil), caller), shippedRoute)
+			if err != nil {
+				t.Fatalf("%s: minting for the shipped feedback route failed: %v", file, err)
+			}
+			if shippedJWS == "" {
+				t.Fatalf("%s: the shipped feedback route minted nothing", file)
+			}
+			shippedClaims := decodeAssertion(t, shippedJWS)
+			shippedClaims.verify(t, minter.key.Public)
+			if got := shippedClaims.Claims["aud"]; got != feedbackBaseURL {
+				t.Errorf("%s: the shipped assertion's aud is %v, want the feedback base URL %q", file, got, feedbackBaseURL)
+			}
+			if got := shippedClaims.Claims["sub"]; got != subject {
+				t.Errorf("%s: the shipped assertion's sub is %v, want %q", file, got, subject)
+			}
+			if got := shippedClaims.Claims["account_id"]; got != account {
+				t.Errorf("%s: the shipped assertion's account_id is %v, want %q", file, got, account)
+			}
 
 			service := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -225,7 +258,7 @@ func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.
 			if err != nil {
 				t.Fatalf("building the verifier: %v", err)
 			}
-			options := Options{Verifier: verifier, Routes: routed}
+			options := Options{Verifier: verifier, Routes: routed, Assert: minter}
 
 			anonymous := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
 				"Accept": "application/json",
@@ -238,19 +271,51 @@ func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.
 			}
 
 			verified := fixture.Mint(t, testkeys.Claims{
+				Subject:   subject,
 				ExpiresIn: testkeys.Valid,
 				Scope:     "invoices:read",
-				AccountID: "cd000000-0000-4000-8000-000000000005",
+				AccountID: account,
 			})
 			rec := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
 				"Authorization": bearer(verified),
+				"X-Account-Id":  "attacker-chosen-account",
 				"Accept":        "application/json",
 			})
 			if rec.Code != http.StatusOK {
 				t.Fatalf("%s: a verified caller with no feedback scope was answered %d, want 200", file, rec.Code)
 			}
 			if service.Count() != 1 {
-				t.Errorf("%s: the upstream received %d request(s) for the verified caller, want 1", file, service.Count())
+				t.Fatalf("%s: the upstream received %d request(s) for the verified caller, want 1", file, service.Count())
+			}
+
+			seen := service.Last(t)
+			compact := seen.Header.Get(AssertionHeader)
+			if compact == "" {
+				t.Fatalf("%s: the upstream saw no %s header", file, AssertionHeader)
+			}
+			decoded := decodeAssertion(t, compact)
+			decoded.verify(t, minter.key.Public)
+			if got := decoded.Claims["aud"]; got != service.Origin() {
+				t.Errorf("%s: aud is %v, want the routed feedback base URL %s", file, got, service.Origin())
+			}
+			if got := decoded.Claims["sub"]; got != subject {
+				t.Errorf("%s: sub is %v, want the verified token's subject %q", file, got, subject)
+			}
+			if got := decoded.Claims["account_id"]; got != account {
+				t.Errorf("%s: account_id is %v, want the verified token's account %q, not a client-supplied X-Account-Id", file, got, account)
+			}
+			if got := seen.Header.Get("X-Account-Id"); got != "" {
+				t.Errorf("%s: the upstream saw X-Account-Id %q; caller headers outside the allowlist must not cross the edge", file, got)
+			}
+			if got := seen.Header.Get("Authorization"); got != "" {
+				t.Errorf("%s: the upstream saw Authorization %q; the caller's own bearer must not cross the edge", file, got)
+			}
+
+			if strings.Contains(file, "values.yaml") {
+				issuers := shippedEnvValues(t, file, "ASSERTION_ISSUER")
+				if len(issuers) != 1 || issuers[0] != "https://api.anywaye.com" {
+					t.Errorf("%s sets ASSERTION_ISSUER to %v, want exactly [https://api.anywaye.com]", file, issuers)
+				}
 			}
 		})
 	}

@@ -121,6 +121,7 @@ func TestAFeedbackRouteNeedsATokenButNotAScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("building the verifier: %v", err)
 	}
+	minter := testMinter(t)
 
 	service := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -129,8 +130,9 @@ func TestAFeedbackRouteNeedsATokenButNotAScope(t *testing.T) {
 
 	options := Options{
 		Verifier: verifier,
+		Assert:   minter,
 		Routes: RouteTable{
-			"/v1/feedback": {BaseURL: service.Origin()},
+			"/v1/feedback": {BaseURL: service.Origin(), Principal: []string{"sub", "account_id"}},
 		},
 	}
 
@@ -150,20 +152,47 @@ func TestAFeedbackRouteNeedsATokenButNotAScope(t *testing.T) {
 		t.Errorf("the upstream received %d request(s) for an anonymous caller", service.Count())
 	}
 
+	const subject = "feedback-user-1"
+	const account = "cd000000-0000-4000-8000-000000000004"
 	verified := fixture.Mint(t, testkeys.Claims{
+		Subject:   subject,
 		ExpiresIn: testkeys.Valid,
 		Scope:     "invoices:read",
-		AccountID: "cd000000-0000-4000-8000-000000000004",
+		AccountID: account,
 	})
 	rec := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
 		"Authorization": bearer(verified),
+		"X-Account-Id":  "attacker-chosen-account",
 		"Accept":        "application/json",
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a verified caller holding no feedback scope was answered %d, want 200. The scope gate must stay off for a route that declares no scopes.", rec.Code)
 	}
 	if service.Count() != 1 {
-		t.Errorf("the upstream received %d request(s) for the verified caller, want 1", service.Count())
+		t.Fatalf("the upstream received %d request(s) for the verified caller, want 1", service.Count())
+	}
+
+	seen := service.Last(t)
+	compact := seen.Header.Get(AssertionHeader)
+	if compact == "" {
+		t.Fatalf("the upstream saw no %s header, so feedback cannot learn who called", AssertionHeader)
+	}
+	decoded := decodeAssertion(t, compact)
+	decoded.verify(t, minter.key.Public)
+	if got := decoded.Claims["aud"]; got != service.Origin() {
+		t.Errorf("aud is %v, want the feedback base URL %s", got, service.Origin())
+	}
+	if got := decoded.Claims["sub"]; got != subject {
+		t.Errorf("sub is %v, want the verified token's subject %q", got, subject)
+	}
+	if got := decoded.Claims["account_id"]; got != account {
+		t.Errorf("account_id is %v, want the verified token's account %q — a client-supplied X-Account-Id is not a source of identity", got, account)
+	}
+	if got := seen.Header.Get("X-Account-Id"); got != "" {
+		t.Errorf("the upstream saw X-Account-Id %q; caller headers outside the allowlist must not cross the edge", got)
+	}
+	if got := seen.Header.Get("Authorization"); got != "" {
+		t.Errorf("the upstream saw Authorization %q; the caller's own bearer must not cross the edge", got)
 	}
 }
 
