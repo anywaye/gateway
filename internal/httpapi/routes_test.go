@@ -136,7 +136,7 @@ func TestTheServerImplementsEveryOperationTheDocumentDeclares(t *testing.T) {
 	var _ api.ServerInterface = (*server)(nil)
 
 	declared := declaredRoutes(t)
-	if len(declared) != 10 {
-		t.Errorf("the generated file registers %d operation(s); the two lists in TestEveryOperationIsEitherServedOrDeclined describe ten, so one of them is stale", len(declared))
+	if len(declared) != 11 {
+		t.Errorf("the generated file registers %d operation(s); the two lists in TestEveryOperationIsEitherServedOrDeclined describe eleven, so one of them is stale", len(declared))
 	}
 }
