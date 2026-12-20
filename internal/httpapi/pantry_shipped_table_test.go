@@ -10,7 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/anywaye/gateway/internal/testkeys"
 )
+
+const feedbackBaseURL = "http://feedback.feedback.svc.cluster.local:8080"
 
 var shippedTableFiles = []string{
 	"../../docker-compose.yml",
@@ -181,6 +185,72 @@ func TestShippedPantryTablesKeepAssertionTTLAtOrUnderTheCeiling(t *testing.T) {
 
 			if names := shippedEnvValues(t, file, "ASSERTION_SIGNING_KEY_FILE"); len(names) == 0 {
 				t.Fatalf("%s declares pantry principal entries but names no ASSERTION_SIGNING_KEY_FILE — with no key no assertion is minted on any route", file)
+			}
+		})
+	}
+}
+
+func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.T) {
+	for _, file := range shippedTableFiles {
+		t.Run(file, func(t *testing.T) {
+			table, err := ParseRouteTable(shippedRouteTableDoc(t, file))
+			if err != nil {
+				t.Fatalf("the shipped table in %s does not boot: %v", file, err)
+			}
+
+			feedback, ok := table["/v1/feedback"]
+			if !ok {
+				t.Fatalf("%s names no /v1/feedback route", file)
+			}
+			if feedback.Public {
+				t.Errorf("%s /v1/feedback is public, so an anonymous caller reaches feedback. A bearer token is required for this phase.", file)
+			}
+			if feedback.Scopes != nil {
+				t.Errorf("%s /v1/feedback declares scopes %v, which engages the generic scope gate. Omit the field instead.", file, feedback.Scopes)
+			}
+			if feedback.BaseURL != feedbackBaseURL {
+				t.Errorf("%s /v1/feedback points at %q, want %q", file, feedback.BaseURL, feedbackBaseURL)
+			}
+
+			service := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"ok":true}`))
+			})
+			routedTarget := feedback
+			routedTarget.BaseURL = service.Origin()
+			routed := RouteTable{"/v1/feedback": routedTarget}
+
+			fixture := newJWKSFixture(t)
+			verifier, err := authVerifierFor(t, fixture)
+			if err != nil {
+				t.Fatalf("building the verifier: %v", err)
+			}
+			options := Options{Verifier: verifier, Routes: routed}
+
+			anonymous := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
+				"Accept": "application/json",
+			})
+			if anonymous.Code != http.StatusUnauthorized {
+				t.Fatalf("%s: an anonymous caller to /v1/feedback was answered %d, want 401", file, anonymous.Code)
+			}
+			if service.Count() != 0 {
+				t.Errorf("%s: the upstream received %d request(s) for an anonymous caller", file, service.Count())
+			}
+
+			verified := fixture.Mint(t, testkeys.Claims{
+				ExpiresIn: testkeys.Valid,
+				Scope:     "invoices:read",
+				AccountID: "cd000000-0000-4000-8000-000000000005",
+			})
+			rec := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
+				"Authorization": bearer(verified),
+				"Accept":        "application/json",
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: a verified caller with no feedback scope was answered %d, want 200", file, rec.Code)
+			}
+			if service.Count() != 1 {
+				t.Errorf("%s: the upstream received %d request(s) for the verified caller, want 1", file, service.Count())
 			}
 		})
 	}

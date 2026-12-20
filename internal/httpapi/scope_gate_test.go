@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/anywaye/gateway/internal/ratelimit"
@@ -111,6 +112,58 @@ func TestARouteThatDeclaresNoScopeForwardsAnyVerifiedCaller(t *testing.T) {
 	}
 	if service.Count() != 1 {
 		t.Errorf("the upstream received %d request(s), want 1", service.Count())
+	}
+}
+
+func TestAFeedbackRouteNeedsATokenButNotAScope(t *testing.T) {
+	fixture := newJWKSFixture(t)
+	verifier, err := authVerifierFor(t, fixture)
+	if err != nil {
+		t.Fatalf("building the verifier: %v", err)
+	}
+
+	service := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"ok":true}`))
+	})
+
+	options := Options{
+		Verifier: verifier,
+		Routes: RouteTable{
+			"/v1/feedback": {BaseURL: service.Origin()},
+		},
+	}
+
+	anonymous := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
+		"Accept": "application/json",
+	})
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("an anonymous caller to /v1/feedback was answered %d, want 401. A route with no scopes still requires a verified principal.", anonymous.Code)
+	}
+	if got := anonymous.Header().Get("Content-Type"); got != problemContentType {
+		t.Errorf("the refusal's Content-Type is %q, want %q", got, problemContentType)
+	}
+	if !strings.Contains(anonymous.Body.String(), "a bearer token is required") {
+		t.Errorf("the refusal body %q does not say a bearer token is required", anonymous.Body.String())
+	}
+	if service.Count() != 0 {
+		t.Errorf("the upstream received %d request(s) for an anonymous caller", service.Count())
+	}
+
+	verified := fixture.Mint(t, testkeys.Claims{
+		ExpiresIn: testkeys.Valid,
+		Scope:     "invoices:read",
+		AccountID: "cd000000-0000-4000-8000-000000000004",
+	})
+	rec := ask(t, options, http.MethodPost, "/v1/feedback/", map[string]string{
+		"Authorization": bearer(verified),
+		"Accept":        "application/json",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a verified caller holding no feedback scope was answered %d, want 200. The scope gate must stay off for a route that declares no scopes.", rec.Code)
+	}
+	if service.Count() != 1 {
+		t.Errorf("the upstream received %d request(s) for the verified caller, want 1", service.Count())
 	}
 }
 
