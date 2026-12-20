@@ -260,7 +260,7 @@ env:
   #
   # It is also the `aud` the assertion is minted with, so pantry's own
   # `PANTRY_AUDIENCE` must equal it — the pairing the note further down states.
-  ROUTE_TABLE: '{"/v1/pantry":{"baseUrl":"https://pantry.anywaye.com","public":true},"/v1/pantry-writes":{"baseUrl":"https://pantry.anywaye.com","principal":["sub"]},"/v1/feedback":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","principal":["sub","account_id"]},"/widget":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","public":true}}'
+  ROUTE_TABLE: '{"/v1/pantry":{"baseUrl":"https://pantry.anywaye.com","public":true},"/v1/pantry-writes":{"baseUrl":"https://pantry.anywaye.com","principal":["sub"]},"/v1/feedback":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","principal":["sub","account_id"]},"/widget":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","public":true,"stripPrefix":false}}'
   # The `iss` gateway signs its principal assertions with. Feedback verifies
   # against this origin; dev overrides it through its own environment rather
   # than this chart's value.
