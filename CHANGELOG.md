@@ -88,6 +88,10 @@ dependency versions follow npm's own rules.
   gateway does not know. Known follow-up, unchanged by this: the relay
   translates upstream redirects, so the OAuth start's `302` becomes a `503`.
 
+### Removed
+
+- **The shipped route tables name only `/v1/feedback`.** The `/v1/pantry` read, `/v1/pantry-writes` and `/widget` entries are gone from `chart/values.yaml` and `docker-compose.yml`; the pantry service is unused and `/widget` sat outside `/v1/*`, which made both shipped tables refuse to boot. The remaining entry keeps `principal: ["sub", "account_id"]` and no scope gate. The pantry-specific shipped-table test is deleted, the assertion-config check is kept under a neutral name, and a new guard fails if a pantry or widget prefix returns. Chart and README examples no longer present pantry as a routed upstream.
+
 ### Changed
 
 - **The chart pins the image by DIGEST, not by tag — a new build is now a

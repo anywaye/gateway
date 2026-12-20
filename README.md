@@ -131,11 +131,11 @@ v0 routing: a static table read from `ROUTE_TABLE`, validated at startup, and a
 `fetch` — no registry, no discovery, no proxy library.
 
 ```sh
-ROUTE_TABLE='{"/v1/pantry":{"baseUrl":"http://pantry:8080","token":"…"}}'
+ROUTE_TABLE='{"/v1/catalog":{"baseUrl":"http://catalog:8080","token":"…"}}'
 ```
 
-With that table, `GET /v1/pantry/items?limit=2` is sent to
-`http://pantry:8080/items?limit=2` and the answer is relayed. A path no prefix
+With that table, `GET /v1/catalog/items?limit=2` is sent to
+`http://catalog:8080/items?limit=2` and the answer is relayed. A path no prefix
 claims is gateway's own `404`.
 
 **Static is the right design here, not just the right scope.** The set of
@@ -151,11 +151,11 @@ the middleware or the matching rule.
 **no caller credential required**:
 
 ```sh
-ROUTE_TABLE='{"/v1/catalog":{"baseUrl":"http://pantry:8080","public":true},
-              "/v1/catalog/imports":{"baseUrl":"http://pantry:8080"}}'
+ROUTE_TABLE='{"/v1/catalog":{"baseUrl":"http://catalog:8080","public":true},
+              "/v1/catalog/imports":{"baseUrl":"http://catalog:8080"}}'
 ```
 
-`GET /v1/catalog/items` is forwarded to `http://pantry:8080/items` with no
+`GET /v1/catalog/items` is forwarded to `http://catalog:8080/items` with no
 `Authorization` header of any kind. `GET /v1/catalog/imports/run` is a `401`,
 because openness is decided by the **longest matching prefix** — the same rule the
 destination and the limiter use — so a public read surface cannot hand its write
@@ -263,12 +263,12 @@ sends that upstream a short-lived signed assertion of the caller in a header of
 its own, `X-Anywaye-Principal`:
 
 ```sh
-ROUTE_TABLE='{"/v1/pantry/services":{"baseUrl":"http://pantry:8080",
+ROUTE_TABLE='{"/v1/catalog/services":{"baseUrl":"http://catalog:8080",
                                      "principal":["sub","github_id"]},
-              "/v1/catalog":{"baseUrl":"http://pantry:8080","public":true}}'
+              "/v1/catalog":{"baseUrl":"http://catalog:8080","public":true}}'
 ```
 
-The upstream answers `POST /v1/pantry/services/…` having been handed a compact
+The upstream answers `POST /v1/catalog/services/…` having been handed a compact
 JWS it can verify against gateway's published key. It did not get: the caller's
 `Authorization` (never — that would make gateway a confused deputy and a relay for
 a token minted for a different audience), the caller's `Cookie`, or any claim the
@@ -293,7 +293,7 @@ Five rules, each of which is a refusal or a startup error rather than a default:
   only a default.
 - **Minimal, and declared.** Exactly the names in `principal`, no wildcard, and a
   name the caller's token does not carry is **omitted** rather than invented — so
-  a publisher with no `github_id` reaches pantry as *no publisher record*, which
+  a publisher with no `github_id` reaches the upstream as *no publisher record*, which
   is the refusal, rather than as a token saying something untrue.
 
 **It is off unless a deployment turns it on**, and that is what makes it safe to
@@ -319,7 +319,7 @@ caller's `sub` and whatever else it declared — and nothing about *what that ca
 is allowed to do*. The assertion says "this request came from `sub=…` on this
 route, signed by this gateway, minutes ago"; authorising them is still the
 upstream's own database. The verifying half of MD19's "both halves written" is
-pantry's, and until pantry reads the header the assertion is minted, verified
+the upstream's, and until it reads the header the assertion is minted, verified
 against a key set nobody has, and refused.
 
 ### The credential rule, which is the part that matters
@@ -327,7 +327,7 @@ against a key set nobody has, and refused.
 **gateway attaches the credential. The caller's `Authorization` is never forwarded
 to a service, and neither is their `Cookie`.**
 
-If a caller could set an arbitrary `Authorization` and have it reach pantry,
+If a caller could set an arbitrary `Authorization` and have it reach an upstream,
 gateway would be a confused deputy: the caller authenticates *to gateway* and then
 chooses who they are *downstream*. Every property "gateway is the only door" rests
 on — that the credential a service sees is one gateway issued or verified — would
@@ -832,7 +832,7 @@ not start without its counter store has turned it into its own.
 `ROUTE_TABLE` is validated at startup and never connected: there is nothing to
 connect to, because a table is a value. It is refused on every malformed shape
 listed in [Routing](#routing), which is the same rule for the same reason —
-`ROUTE_TABLE={"/v1/p*":"http://pantry"}` is a routing decision that would never
+`ROUTE_TABLE={"/v1/p*":"http://catalog"}` is a routing decision that would never
 fire, and a gateway that started anyway would answer 404 for it forever.
 
 `CORS_ALLOW_ORIGINS` is likewise validated at startup and matched exactly on
@@ -1224,7 +1224,7 @@ correct one.
 
 ### The limiter counts forwarded traffic
 
-The limiter is ported, and with the allowance exhausted `GET /v1/pantry/items` is a
+The limiter is ported, and with the allowance exhausted `GET /v1/catalog/items` is a
 `429` with the whole `RateLimit-*` family — including on the Go side. That was not
 always true, and the reason is worth stating because chi's middleware model invites
 the opposite: **`Mux.Use` wraps the routes registered on the router it is called
@@ -1595,8 +1595,8 @@ curl localhost:8080/readyz      # {"deps":{"identity":"unavailable"}} with no id
 docker build -t anywaye/gateway:dev . # the image this repository ships
 docker run --rm -p 8080:8080 anywaye/gateway:dev   # then curl localhost:8080/healthz
 
-ROUTE_TABLE='{"/v1/pantry":{"baseUrl":"http://pantry:8080"}}' \
-  go run ./cmd/gateway          # and now /v1/pantry/* goes there
+ROUTE_TABLE='{"/v1/catalog":{"baseUrl":"http://catalog:8080"}}' \
+  go run ./cmd/gateway          # and now /v1/catalog/* goes there
 ```
 
 `ROUTE_TABLE` is one JSON object holding the whole table, and it is validated
@@ -1662,8 +1662,8 @@ the source with the packet that replaces them.
   upstream's own database, which is where it belongs. **The verifying half is not
   built anywhere**: no service in this repository reads `X-Anywaye-Principal`, so
   an assertion configured today is minted, and dropped. MD19 asked for both halves
-  at once and this is gateway's; the reader is `pantry`'s, and it is what
-  `pantry.current_publisher_id()` needs before a publisher can write.
+  at once and this is gateway's; the reader is the upstream's, and it is what
+  `current_publisher_id()` there needs before a publisher can write.
 - **gateway does not publish its assertion key over HTTP.** The public JWK is
   available from the minter (`publicJwk()`), so wiring a
   `/.well-known/jwks.json` is small — and it is deliberately not done here. It
