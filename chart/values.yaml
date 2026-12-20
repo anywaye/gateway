@@ -83,7 +83,7 @@ image:
   # The chart VERSION does not move (Chart.yaml's `version` is the OCI tag
   # and the substrate's Application targetRevision), so the chart's content
   # changes under a fixed tag and the diff fires on refresh.
-  digest: "sha256:a6bfc9721654f6e87bb6f11c63fcb0da5c7b1f5550a6c6570466a68850a186ed"
+  digest: "sha256:b356de18abed3352d2ab1b7a1a0680a8f6518ae4383f544b76369ff83bc34693"
   # A value, never `latest`: a floating tag is a deploy that changes when
   # somebody else pushes. Kept, and kept EQUAL to Chart.yaml's appVersion —
   # kit's publish seam asserts the pair — because the tag is the
