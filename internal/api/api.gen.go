@@ -219,6 +219,12 @@ type APIKeySummary struct {
 	Scopes    []string  `json:"scopes"`
 }
 
+// AssertionJWKS defines model for AssertionJWKS.
+type AssertionJWKS struct {
+	// Keys The public assertion keys. Empty when no signing key is configured.
+	Keys []JSONWebKey `json:"keys"`
+}
+
 // CreateAPIKeyRequest The scopes the new key will hold. The account is the verified principal's and
 // is not a field — see `POST /v1/api-keys` for why a caller naming the account
 // would be the cross-tenant bug as a feature.
@@ -257,6 +263,27 @@ type IssuedAPIKey struct {
 
 	// Prefix The key's first twelve characters, for telling two keys apart in a listing.
 	Prefix string `json:"prefix"`
+}
+
+// JSONWebKey defines model for JSONWebKey.
+type JSONWebKey struct {
+	// Alg The algorithm this key is for. Always RS256.
+	Alg string `json:"alg"`
+
+	// E The RSA public exponent, base64url-encoded without padding.
+	E string `json:"e"`
+
+	// Kid Selects this key from the set; the assertion's protected header carries the same id.
+	Kid string `json:"kid"`
+
+	// Kty The key family. RS256 assertions use RSA.
+	Kty string `json:"kty"`
+
+	// N The RSA modulus, base64url-encoded without padding.
+	N string `json:"n"`
+
+	// Use The key's purpose. Always sig.
+	Use string `json:"use"`
 }
 
 // LoginRequest Forwarded to `identity` verbatim, as `RegisterRequest` is.
@@ -753,6 +780,9 @@ func (a RegisterRequest) MarshalJSON() ([]byte, error) {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AssertionJWKS Gateway assertion signing keys
+	// (GET /.well-known/assertion-jwks.json)
+	AssertionJWKS(w http.ResponseWriter, r *http.Request)
 	// CreateSession Log in
 	// (POST /auth/login)
 	CreateSession(w http.ResponseWriter, r *http.Request, params CreateSessionParams)
@@ -788,6 +818,12 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// AssertionJWKS Gateway assertion signing keys
+// (GET /.well-known/assertion-jwks.json)
+func (_ Unimplemented) AssertionJWKS(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // CreateSession Log in
 // (POST /auth/login)
@@ -857,6 +893,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// AssertionJWKS operation middleware
+func (siw *ServerInterfaceWrapper) AssertionJWKS(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AssertionJWKS(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // CreateSession operation middleware
 func (siw *ServerInterfaceWrapper) CreateSession(w http.ResponseWriter, r *http.Request) {
@@ -1266,6 +1316,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get("/readyz", wrapper.Readiness)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get("/.well-known/assertion-jwks.json", wrapper.AssertionJWKS)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get("/v1/me", wrapper.GetCurrentPrincipal)

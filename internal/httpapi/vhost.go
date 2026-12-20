@@ -121,6 +121,9 @@ func effectiveHost(r *http.Request) string {
 }
 
 func isGatewayPath(path string) bool {
+	if path == AssertionJWKSPath {
+		return true
+	}
 	if _, ok := ProbePaths[path]; ok {
 		return true
 	}

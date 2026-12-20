@@ -245,8 +245,9 @@ func TestHeadOnAProbePathAnswersTheSameAsGet(t *testing.T) {
 
 func TestEveryOperationIsEitherServedOrDeclined(t *testing.T) {
 	served := map[string]string{
-		"GET /healthz": `{"status":"ok"}`,
-		"GET /readyz":  `{"deps":{}}`,
+		"GET /healthz":                         `{"status":"ok"}`,
+		"GET /readyz":                          `{"deps":{}}`,
+		"GET /.well-known/assertion-jwks.json": `{"keys":[]}`,
 	}
 	declined := map[string]string{
 		"GET /v1/me":               `{"error":"not_found","message":"no such route"}`,

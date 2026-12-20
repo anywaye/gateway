@@ -374,6 +374,64 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /.well-known/assertion-jwks.json:
+    get:
+      tags: [assertion]
+      operationId: assertionJWKS
+      summary: Gateway assertion signing keys
+      description: |
+        Publishes the public half of the RSA key gateway signs the
+        `x-anywaye-principal` JWS with. A service that receives an assertion
+        fetches this document, selects the key by `kid` and verifies the
+        signature before trusting the `sub` and `account_id` claims.
+
+        Never authenticated. A verifier has to fetch the key BEFORE it can check
+        a caller's credential, so a gate in front of this document would make
+        verification circular. The path is deliberately not identity's
+        `/.well-known/jwks.json`: those keys prove a caller's token, these keys
+        prove gateway's assertion, and a vhost proxy must never substitute one
+        for the other.
+
+        With no assertion signing key configured the document is a valid empty
+        key set — the same configuration mints no assertion on any route.
+      security: []
+      responses:
+        '200':
+          description: The assertion public keys, as a JWK set.
+          headers:
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimitLimit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimitRemaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimitReset'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-RateLimit-Reset:
+              $ref: '#/components/headers/XRateLimitReset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssertionJWKS'
+              example:
+                keys:
+                  - kty: RSA
+                    n: 0af7651916cd43dd8448eb211c80319c
+                    e: AQAB
+                    kid: gateway-assertion-key
+                    alg: RS256
+                    use: sig
+        '429':
+          $ref: '#/components/responses/Throttled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/me:
     get:
       tags: [api]
@@ -1216,6 +1274,41 @@ components:
         message:
           type: string
           description: A fixed string. It never contains an internal reason, a host or a port.
+
+    JSONWebKey:
+      type: object
+      additionalProperties: false
+      required: [kty, n, e, kid, alg, use]
+      properties:
+        kty:
+          type: string
+          description: The key family. RS256 assertions use RSA.
+        n:
+          type: string
+          description: The RSA modulus, base64url-encoded without padding.
+        e:
+          type: string
+          description: The RSA public exponent, base64url-encoded without padding.
+        kid:
+          type: string
+          description: Selects this key from the set; the assertion's protected header carries the same id.
+        alg:
+          type: string
+          description: The algorithm this key is for. Always RS256.
+        use:
+          type: string
+          description: The key's purpose. Always sig.
+
+    AssertionJWKS:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          description: The public assertion keys. Empty when no signing key is configured.
+          items:
+            $ref: '#/components/schemas/JSONWebKey'
 
     Health:
       type: object

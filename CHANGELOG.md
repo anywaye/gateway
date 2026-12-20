@@ -9,6 +9,8 @@ dependency versions follow npm's own rules.
 ## [Unreleased]
 
 ### Added
+- **Gateway publishes its assertion key as a JWKS document.** `GET /.well-known/assertion-jwks.json` is a public, counted operation serving `{"keys":[…]}` from the assertion minter's public half, with `kid` from `KeyID()` and `alg`/`use` of `RS256`/`sig`. It is deliberately distinct from identity's `/.well-known/jwks.json` and excluded from vhost proxying so a proxy cannot substitute one key set for the other; with no signing key configured it serves an empty set. `openapi/v1.yaml` declares the operation with `security: []` and a `429`, and `api.gen.go` is regenerated from it.
+
 
 - **Exact-origin CORS on `/v1/*` for browser SPAs.** `CORS_ALLOW_ORIGINS` is a
   comma-separated allowlist of exact browser origins, read only by

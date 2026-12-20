@@ -173,7 +173,7 @@ func New(options Options) (http.Handler, error) {
 	}
 	router.Use(everyRequest(insideTelemetry, insideLimiter, apiKeyGate(options.APIKeys), bearerGate(options))...)
 
-	svc := &server{probes: options.Probes, bff: bff, verifier: options.Verifier, apiKeys: options.APIKeys}
+	svc := &server{probes: options.Probes, bff: bff, verifier: options.Verifier, apiKeys: options.APIKeys, assertion: options.Assert}
 	api.HandlerWithOptions(
 		svc,
 		api.ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: paramRefusal()},
@@ -462,6 +462,8 @@ type server struct {
 	verifier TokenVerifier
 
 	apiKeys *ApiKeyOptions
+
+	assertion *AssertionMinter
 }
 
 var _ api.ServerInterface = (*server)(nil)

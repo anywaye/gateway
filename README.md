@@ -35,6 +35,7 @@ what the Go service is compared against.
 | ------ | ---------------- | -------------- | ------------ | ---------------------------------------------------------- |
 | GET    | `/healthz`       | no             | **never**    | always `200 {"status":"ok"}` — liveness, touches nothing     |
 | GET    | `/readyz`        | no             | **never**    | `200 {"deps":{…}}`, or `503` if a registered probe is down   |
+| GET    | `/.well-known/assertion-jwks.json` | no | yes (default) | `200 {"keys":[…]}` — gateway's assertion public key, not identity's |
 | GET    | `/v1/me`         | bearer or key  | yes (`gateway-api`) | `200` echoing the verified `{sub, scope, claims}`      |
 | `*`    | `/v1/<prefix>/…` | bearer or key, **or nothing** on an entry the table marks `public` | yes (`gateway-api`) | forwarded to the service the table names, prefix removed — see [Routing](#routing) |
 | POST   | `/auth/register` | same-origin    | yes (`gateway-auth-register`) | `201 {id, email}`. No session: a registration is not a login |
