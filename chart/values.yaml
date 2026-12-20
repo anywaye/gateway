@@ -253,7 +253,7 @@ env:
   #
   # It is also the `aud` the assertion is minted with, so pantry's own
   # `PANTRY_AUDIENCE` must equal it — the pairing the note further down states.
-  ROUTE_TABLE: '{"/v1/pantry":{"baseUrl":"https://pantry.anywaye.com","public":true},"/v1/pantry-writes":{"baseUrl":"https://pantry.anywaye.com","principal":["sub"]}}'
+  ROUTE_TABLE: '{"/v1/pantry":{"baseUrl":"https://pantry.anywaye.com","public":true},"/v1/pantry-writes":{"baseUrl":"https://pantry.anywaye.com","principal":["sub"]},"/v1/feedback":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080"}}'
   # How long a minted principal assertion is good for, in milliseconds.
   # 120000 is the mechanism's default, restated here so the launch value sits
   # next to the table that requires it. Refused above 600000 — pantry's own
