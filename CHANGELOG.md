@@ -10,6 +10,24 @@ dependency versions follow npm's own rules.
 
 ### Added
 
+- **Exact-origin CORS on `/v1/*` for browser SPAs.** `CORS_ALLOW_ORIGINS` is a
+  comma-separated allowlist of exact browser origins, read only by
+  `httpapi.RuntimeOptions` and validated at startup: absolute
+  `https://host[:port]` only, plus plain `http` on loopback, with no path,
+  query, fragment, userinfo or wildcard. Unset or empty emits **no CORS
+  headers** and leaves every existing client untouched. An allowed origin gets
+  `Access-Control-Allow-Origin` and `Vary: Origin` on every `/v1/*` answer,
+  including the 401, 404, 429 and 503 problem documents; a browser preflight
+  is answered at the edge with 204, the allowed methods,
+  `authorization, content-type, accept` and a 600-second max-age, without a
+  token, a counted request or an upstream call. A disallowed origin gets no
+  headers and a 403 problem document on preflight. No credentials are allowed,
+  `/auth/*` remains same-origin, and the probes are untouched. The middleware
+  wraps the assembled handler last so no error path escapes it. Tests cover
+  every status and header, the no-Origin case, the default-off case and every
+  refused value; `chart/values.yaml` carries the empty default and the generic
+  ConfigMap renders it. No route or OpenAPI document changed.
+
 - **The chart serves many public hostnames without naming any of them.**
   `ingress.hosts` is a list whose entries are either host strings or maps with
   `host` and an optional `tlsSecretName`; a non-empty list renders one

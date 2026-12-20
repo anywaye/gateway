@@ -1,5 +1,5 @@
 # The clear environment. Every key is one the shipped binary reads
-# (internal/httpapi/runtime.go's list of fifteen, minus the secret one, which
+# (internal/httpapi/runtime.go's list of sixteen, minus the secret one, which
 # the Deployment references directly). Rendered, not inlined in the
 # Deployment, so an operator can read the whole configuration of a running
 # deployment in one `kubectl get` — and so the secret half of the environment

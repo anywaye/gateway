@@ -69,6 +69,8 @@ type Config struct {
 //	                         and, WITH or without it, for the public-fallback
 //	                         pass-through, which forwards identity's public
 //	                         operations with the path intact (see `identitypublic.go`)
+//	CORS_ALLOW_ORIGINS       exact browser origins allowed to call /v1/*; comma-separated,
+//	                         https only except loopback http; empty emits no CORS headers
 //
 // The count is the assertion `TestTheRuntimeReaderReadsExactlyTheseVariables`
 // holds, and it is the assertion that makes this function safe to extend: a
@@ -197,6 +199,14 @@ func RuntimeOptions(env Env) (Config, error) {
 		return Config{}, err
 	}
 
+	cors, err := corsFromEnv(env)
+	if err != nil {
+		if closer != nil {
+			closer()
+		}
+		return Config{}, err
+	}
+
 	return Config{
 		Options: Options{
 			Probes:   probeList(jwksURL, redis),
@@ -208,7 +218,8 @@ func RuntimeOptions(env Env) (Config, error) {
 
 			IdentityBaseURL: trimSpace(env("IDENTITY_URL")),
 
-			BFF: bff,
+			BFF:  bff,
+			CORS: cors,
 		},
 		Addr:  ":" + strconv.Itoa(port),
 		Close: closer,
@@ -295,6 +306,10 @@ func vhostsFromEnv(env Env) (VHostTable, error) {
 	}
 
 	return ParseVHostTable(raw)
+}
+
+func corsFromEnv(env Env) (*CORSConfig, error) {
+	return NewCORSConfig(env("CORS_ALLOW_ORIGINS"))
 }
 
 func assertionFromEnv(env Env) (*AssertionMinter, error) {

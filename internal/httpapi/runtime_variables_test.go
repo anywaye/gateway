@@ -24,6 +24,8 @@ var runtimeVariables = []string{
 
 	"IDENTITY_URL",
 
+	"CORS_ALLOW_ORIGINS",
+
 	"GATEWAY_CLIENT_ID",
 	"IDENTITY_ISSUER",
 	"IDENTITY_JWKS_TTL_MS",
