@@ -118,7 +118,7 @@ func corsMiddleware(next http.Handler, config *CORSConfig) http.Handler {
 		w.Header().Add("Vary", "Origin")
 		if preflight {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "authorization, content-type, accept")
+			w.Header().Set("Access-Control-Allow-Headers", "authorization, content-type, accept, idempotency-key")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			w.WriteHeader(http.StatusNoContent)
 			return

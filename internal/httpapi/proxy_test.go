@@ -150,13 +150,14 @@ func TestAnEntryWithNoTokenIsReachedWithNoAuthorizationAtAll(t *testing.T) {
 	}
 }
 
-func TestOnlyContentTypeAndAcceptCrossToTheService(t *testing.T) {
+func TestOnlyAllowlistedHeadersCrossToTheService(t *testing.T) {
 	silenceLog(t)
 	service := newUpstream(t, nil)
 
 	sent := map[string]string{
 		"Content-Type":        "application/json",
 		"Accept":              "application/problem+json",
+		"Idempotency-Key":     "caller-key-1",
 		"Authorization":       "Bearer caller-token",
 		"Cookie":              "session=abc",
 		"X-Forwarded-For":     "203.0.113.9",
@@ -231,8 +232,8 @@ func TestABodyIsStreamedAndItsContentTypeCrossesWithIt(t *testing.T) {
 	}
 }
 
-func TestTheRequestAllowlistIsExactlyTwoNames(t *testing.T) {
-	want := []string{"content-type", "accept"}
+func TestTheRequestAllowlistIsExactlyThreeNames(t *testing.T) {
+	want := []string{"content-type", "accept", "idempotency-key"}
 
 	if len(ForwardedRequestHeaders) != len(want) {
 		t.Fatalf("the request allowlist is %v, want exactly %v. Every name in it is a header a caller chose that reaches an internal service, and the whole property is the length of this list.", ForwardedRequestHeaders, want)

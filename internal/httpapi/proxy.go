@@ -17,17 +17,18 @@ var stderr io.Writer = os.Stderr
 
 // ForwardedRequestHeaders are the caller headers that cross to a service.
 //
-// Two, and the list is the control: `accept` so a service that answers
-// `application/problem+json` is asked for it, and `content-type` so a body stays
-// the shape it was sent as. Everything else the caller sent is dropped —
-// `authorization` and `cookie` by the rule above, and `host`, `x-forwarded-for`
-// and the rest because a caller-chosen header that reaches an internal service is
-// an input to something nobody has read yet.
+// Three, and the list is the control: `accept` so a service that answers
+// `application/problem+json` is asked for it, `content-type` so a body stays the
+// shape it was sent as, and `idempotency-key` so a retried create such as
+// feedback submission keeps the caller's key. Everything else the caller sent is
+// dropped — `authorization` and `cookie` by the rule above, and `host`,
+// `x-forwarded-for` and the rest because a caller-chosen header that reaches an
+// internal service is an input to something nobody has read yet.
 //
 // Exported because the equivalence check reads it rather than restating it, and
 // because a check that hardcodes its own copy of the allowlist stops being a check
 // the day somebody widens it.
-var ForwardedRequestHeaders = []string{"content-type", "accept"}
+var ForwardedRequestHeaders = []string{"content-type", "accept", "idempotency-key"}
 
 // ForwardedResponseHeaders are the upstream headers that cross back. One, for the
 // same reason.

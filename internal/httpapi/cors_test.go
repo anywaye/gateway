@@ -112,7 +112,7 @@ func assertCORSPreflight(t *testing.T, rec *httptest.ResponseRecorder, origin st
 
 	headers := rec.Header().Get("Access-Control-Allow-Headers")
 	lowered := strings.ToLower(headers)
-	for _, name := range []string{"authorization", "content-type", "accept"} {
+	for _, name := range []string{"authorization", "content-type", "accept", "idempotency-key"} {
 		if !strings.Contains(lowered, name) {
 			t.Errorf("Access-Control-Allow-Headers is %q, which does not cover %s", headers, name)
 		}
