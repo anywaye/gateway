@@ -124,8 +124,8 @@ func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.
 			if feedback.BaseURL != feedbackBaseURL {
 				t.Errorf("%s /v1/feedback points at %q, want %q", file, feedback.BaseURL, feedbackBaseURL)
 			}
-			if want := []string{"sub", "account_id"}; !reflect.DeepEqual(feedback.Principal, want) {
-				t.Fatalf("%s /v1/feedback declares principal %v, want %v — without both claims feedback cannot learn who called", file, feedback.Principal, want)
+			if want := []string{"sub", "account_id", "kind", "scope"}; !reflect.DeepEqual(feedback.Principal, want) {
+				t.Fatalf("%s /v1/feedback declares principal %v, want %v — feedback needs sub and account_id to identify the caller, kind to record service_principal, and scope to require feedback:write", file, feedback.Principal, want)
 			}
 			if feedback.StripPrefix == nil || *feedback.StripPrefix {
 				t.Errorf("%s /v1/feedback strips its matched prefix by default, so the upstream receives / instead of /v1/feedback; declare stripPrefix: false", file)
@@ -261,7 +261,7 @@ func TestShippedTablesNameNoPantryOrWidgetPrefix(t *testing.T) {
 			if feedback.Scopes != nil {
 				t.Errorf("%s /v1/feedback declares scopes %v, which engages the scope gate", file, feedback.Scopes)
 			}
-			if want := []string{"sub", "account_id"}; !reflect.DeepEqual(feedback.Principal, want) {
+			if want := []string{"sub", "account_id", "kind", "scope"}; !reflect.DeepEqual(feedback.Principal, want) {
 				t.Errorf("%s /v1/feedback declares principal %v, want %v", file, feedback.Principal, want)
 			}
 			if feedback.BaseURL != feedbackBaseURL {

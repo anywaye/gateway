@@ -236,7 +236,7 @@ env:
   # The base URL is feedback's in-cluster service name, which is where the
   # service runs in this deployment. Its public verification key is published
   # at `/.well-known/assertion-jwks.json`.
-  ROUTE_TABLE: '{"/v1/feedback":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","principal":["sub","account_id"],"stripPrefix":false}}'
+  ROUTE_TABLE: '{"/v1/feedback":{"baseUrl":"http://feedback.feedback.svc.cluster.local:8080","principal":["sub","account_id","kind","scope"],"stripPrefix":false}}'
   # The `iss` gateway signs its principal assertions with. Feedback verifies
   # against this origin; dev overrides it through its own environment rather
   # than this chart's value.
