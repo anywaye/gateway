@@ -127,6 +127,9 @@ func TestShippedFeedbackRoutesRequireAuthenticationWithoutAScopeGate(t *testing.
 			if want := []string{"sub", "account_id"}; !reflect.DeepEqual(feedback.Principal, want) {
 				t.Fatalf("%s /v1/feedback declares principal %v, want %v — without both claims feedback cannot learn who called", file, feedback.Principal, want)
 			}
+			if feedback.StripPrefix == nil || *feedback.StripPrefix {
+				t.Errorf("%s /v1/feedback strips its matched prefix by default, so the upstream receives / instead of /v1/feedback; declare stripPrefix: false", file)
+			}
 
 			const subject = "feedback-user-1"
 			const account = "cd000000-0000-4000-8000-000000000005"
